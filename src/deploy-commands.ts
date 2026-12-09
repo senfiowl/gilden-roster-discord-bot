@@ -1,10 +1,7 @@
 import { REST, Routes } from 'discord.js';
 import * as dotenv from 'dotenv';
-import * as charCommand    from './commands/char';
-import * as rosterCommand  from './commands/roster';
-import * as setupCommand   from './commands/setup';
-import * as adminCommand   from './commands/admin';
-import * as absenceCommand from './commands/absence';
+import * as cdCommand      from './commands/cd';
+import * as cdadminCommand from './commands/cdadmin';
 
 dotenv.config();
 
@@ -16,11 +13,8 @@ if (!DISCORD_TOKEN || !CLIENT_ID) {
 }
 
 const commands = [
-  charCommand.data.toJSON(),
-  rosterCommand.data.toJSON(),
-  setupCommand.data.toJSON(),
-  adminCommand.data.toJSON(),
-  absenceCommand.data.toJSON(),
+  cdCommand.data.toJSON(),
+  cdadminCommand.data.toJSON(),
 ];
 
 const rest = new REST().setToken(DISCORD_TOKEN);

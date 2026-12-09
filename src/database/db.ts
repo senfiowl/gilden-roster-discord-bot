@@ -58,6 +58,29 @@ export function initDb(dbPath: string = PROD_PATH): void {
       end_date   TEXT NOT NULL,
       reason     TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS cd_characters (
+      guild_id TEXT NOT NULL,
+      name     TEXT NOT NULL,
+      PRIMARY KEY (guild_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS cd_presets (
+      guild_id TEXT NOT NULL,
+      name     TEXT NOT NULL,
+      hours    REAL NOT NULL,
+      PRIMARY KEY (guild_id, name)
+    );
+
+    CREATE TABLE IF NOT EXISTS cd_timers (
+      guild_id   TEXT    NOT NULL,
+      character  TEXT    NOT NULL,
+      cooldown   TEXT    NOT NULL,
+      user_id    TEXT    NOT NULL,
+      channel_id TEXT    NOT NULL,
+      ends_at    INTEGER NOT NULL,
+      PRIMARY KEY (guild_id, character, cooldown)
+    );
   `);
 }
 
@@ -207,4 +230,89 @@ export function deleteAbsence(id: number, userId: string, guildId: string) {
 
 export function deleteAbsenceAdmin(id: number, guildId: string) {
   return getDb().prepare(`DELETE FROM absences WHERE id = ? AND guild_id = ?`).run(id, guildId);
+}
+
+// ── Cooldown-Timer ──────────────────────────────────────────────────────────
+
+export interface CdPreset { name: string; hours: number }
+export interface CdTimer {
+  guild_id: string; character: string; cooldown: string;
+  user_id: string; channel_id: string; ends_at: number;
+}
+
+const DEFAULT_CHARACTERS = ['Senfi War', 'Senfi Pally'];
+const DEFAULT_PRESETS: CdPreset[] = [
+  { name: 'Transmute: Arcanite',             hours: 47 },
+  { name: 'Mooncloth (Schneiderei)',         hours: 95 },
+  { name: 'Salt Shaker (Lederverarbeitung)', hours: 71 },
+];
+
+/** Legt Standard-Chars und -Cooldowns an, aber nur wenn die Guild noch keine hat. */
+export function seedDefaults(guildId: string): void {
+  const db = getDb();
+  const hasChars = db.prepare(`SELECT 1 FROM cd_characters WHERE guild_id = ? LIMIT 1`).get(guildId);
+  if (!hasChars) for (const c of DEFAULT_CHARACTERS) addCdCharacter(guildId, c);
+  const hasPresets = db.prepare(`SELECT 1 FROM cd_presets WHERE guild_id = ? LIMIT 1`).get(guildId);
+  if (!hasPresets) for (const p of DEFAULT_PRESETS) upsertCdPreset(guildId, p.name, p.hours);
+}
+
+export function addCdCharacter(guildId: string, name: string): boolean {
+  return getDb().prepare(`INSERT OR IGNORE INTO cd_characters (guild_id, name) VALUES (?, ?)`)
+    .run(guildId, name).changes > 0;
+}
+
+export function removeCdCharacter(guildId: string, name: string): boolean {
+  return getDb().prepare(`DELETE FROM cd_characters WHERE guild_id = ? AND name = ?`)
+    .run(guildId, name).changes > 0;
+}
+
+export function listCdCharacters(guildId: string): string[] {
+  return (getDb().prepare(`SELECT name FROM cd_characters WHERE guild_id = ? ORDER BY name`)
+    .all(guildId) as unknown as { name: string }[]).map(r => r.name);
+}
+
+export function upsertCdPreset(guildId: string, name: string, hours: number): void {
+  getDb().prepare(`
+    INSERT INTO cd_presets (guild_id, name, hours) VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, name) DO UPDATE SET hours = excluded.hours
+  `).run(guildId, name, hours);
+}
+
+export function removeCdPreset(guildId: string, name: string): boolean {
+  return getDb().prepare(`DELETE FROM cd_presets WHERE guild_id = ? AND name = ?`)
+    .run(guildId, name).changes > 0;
+}
+
+export function listCdPresets(guildId: string): CdPreset[] {
+  return getDb().prepare(`SELECT name, hours FROM cd_presets WHERE guild_id = ? ORDER BY name`)
+    .all(guildId) as unknown as CdPreset[];
+}
+
+export function getCdPreset(guildId: string, name: string): CdPreset | undefined {
+  return getDb().prepare(`SELECT name, hours FROM cd_presets WHERE guild_id = ? AND name = ?`)
+    .get(guildId, name) as unknown as CdPreset | undefined;
+}
+
+export function upsertTimer(t: CdTimer): void {
+  getDb().prepare(`
+    INSERT INTO cd_timers (guild_id, character, cooldown, user_id, channel_id, ends_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, character, cooldown) DO UPDATE SET
+      user_id = excluded.user_id, channel_id = excluded.channel_id, ends_at = excluded.ends_at
+  `).run(t.guild_id, t.character, t.cooldown, t.user_id, t.channel_id, t.ends_at);
+}
+
+export function deleteTimer(guildId: string, character: string, cooldown: string): boolean {
+  return getDb().prepare(`DELETE FROM cd_timers WHERE guild_id = ? AND character = ? AND cooldown = ?`)
+    .run(guildId, character, cooldown).changes > 0;
+}
+
+export function listTimers(guildId: string): CdTimer[] {
+  return getDb().prepare(`SELECT * FROM cd_timers WHERE guild_id = ? ORDER BY ends_at`)
+    .all(guildId) as unknown as CdTimer[];
+}
+
+export function getDueTimers(now: number): CdTimer[] {
+  return getDb().prepare(`SELECT * FROM cd_timers WHERE ends_at <= ? ORDER BY ends_at`)
+    .all(now) as unknown as CdTimer[];
 }

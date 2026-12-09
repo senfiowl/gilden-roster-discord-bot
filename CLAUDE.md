@@ -1,6 +1,6 @@
-# CLAUDE.md — Roster Bot
+# CLAUDE.md — Cooldown Bot (ehem. Roster Bot)
 
-Discord-Bot zur Verwaltung eines WoW-Gilden-Rosters. Geschrieben in TypeScript mit discord.js v14 und SQLite.
+Discord-Bot für WoW-Berufs-Cooldown-Timer (Erinnerung im Channel mit Ping). Geschrieben in TypeScript mit discord.js v14 und SQLite. Die alten Roster-Commands wurden entfernt; DB-Funktionen, sheets.ts und Dokus der alten Version sind noch vorhanden, aber ungenutzt.
 
 ---
 
@@ -20,10 +20,8 @@ Discord-Bot zur Verwaltung eines WoW-Gilden-Rosters. Geschrieben in TypeScript m
 ```
 src/
   commands/
-    char.ts        — /char add|edit|remove|list  (Raidmember/Trial)
-    roster.ts      — /roster view [klasse]        (Admin/Council)
-    admin.ts       — /admin char-add|char-edit|char-remove|remove-player|announce|export
-    setup.ts       — /setup player-channel|log-channel|overview
+    cd.ts          — /cd set|list|cancel  (alle; Timer in cd_timers, Reminder-Loop in index.ts alle 60 s)
+    cdadmin.ts     — /cdadmin char-add|char-remove|cooldown-add|cooldown-remove  (nur Admin/Council)
   database/
     db.ts          — SQLite-Wrapper, alle CRUD-Funktionen
     db.test.ts     — Vitest-Tests für alle DB-Funktionen
@@ -44,8 +42,8 @@ src/
 
 | Rolle | Zugriff |
 |---|---|
-| Admin, Council | Alle Commands |
-| Raidmember, Trial | `/char`-Commands (überall, ephemeral) |
+| Admin, Council | `/cdadmin` |
+| Alle | `/cd` (ephemeral) |
 
 Rollennamen werden aus `.env` gelesen (`ADMIN_ROLE_NAME` etc.) und default auf `Admin`, `Council`, `Raidmember`, `Trial`.
 

@@ -5,6 +5,9 @@ import {
   getUserCharacters, getAllCharacters, getCharacterById,
   setPlayerChannel, getPlayerChannel, getAllPlayerChannels,
   setLogChannel, getLogChannel,
+  seedDefaults, addCdCharacter, removeCdCharacter, listCdCharacters,
+  upsertCdPreset, removeCdPreset, listCdPresets, getCdPreset,
+  upsertTimer, deleteTimer, listTimers, getDueTimers,
 } from './db';
 
 beforeEach(() => {
@@ -162,5 +165,47 @@ describe('setLogChannel / getLogChannel', () => {
 
   it('returns undefined when no log channel is set', () => {
     expect(getLogChannel('g1')).toBeUndefined();
+  });
+});
+
+// ── Cooldown-Timer ───────────────────────────────────────────────────────────
+
+describe('cooldown timers', () => {
+  it('seeds defaults only once and only when empty', () => {
+    seedDefaults('g1');
+    expect(listCdCharacters('g1')).toEqual(['Senfi Pally', 'Senfi War']);
+    expect(getCdPreset('g1', 'Transmute: Arcanite')?.hours).toBe(47);
+    removeCdCharacter('g1', 'Senfi War');
+    seedDefaults('g1');
+    expect(listCdCharacters('g1')).toEqual(['Senfi Pally']);
+  });
+
+  it('upsertCdPreset updates hours of an existing preset', () => {
+    upsertCdPreset('g1', 'Test', 1);
+    upsertCdPreset('g1', 'Test', 2.5);
+    expect(listCdPresets('g1')).toEqual([{ name: 'Test', hours: 2.5 }]);
+    expect(removeCdPreset('g1', 'Test')).toBe(true);
+    expect(removeCdPreset('g1', 'Test')).toBe(false);
+  });
+
+  it('addCdCharacter returns false for duplicates', () => {
+    expect(addCdCharacter('g1', 'A')).toBe(true);
+    expect(addCdCharacter('g1', 'A')).toBe(false);
+  });
+
+  it('upsertTimer replaces timer for same character + cooldown', () => {
+    const base = { guild_id: 'g1', character: 'A', cooldown: 'X', user_id: 'u1', channel_id: 'c1' };
+    upsertTimer({ ...base, ends_at: 1000 });
+    upsertTimer({ ...base, ends_at: 5000 });
+    expect(listTimers('g1')).toEqual([{ ...base, ends_at: 5000 }]);
+  });
+
+  it('getDueTimers returns only expired timers; deleteTimer removes', () => {
+    const base = { guild_id: 'g1', user_id: 'u1', channel_id: 'c1', cooldown: 'X' };
+    upsertTimer({ ...base, character: 'A', ends_at: 1000 });
+    upsertTimer({ ...base, character: 'B', ends_at: 9000 });
+    expect(getDueTimers(2000).map(t => t.character)).toEqual(['A']);
+    expect(deleteTimer('g1', 'A', 'X')).toBe(true);
+    expect(getDueTimers(2000)).toEqual([]);
   });
 });

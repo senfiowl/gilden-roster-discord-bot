@@ -1,10 +1,8 @@
 import { Client, Collection, Events, GatewayIntentBits, Interaction } from 'discord.js';
 import * as dotenv from 'dotenv';
-import * as charCommand    from './commands/char';
-import * as rosterCommand  from './commands/roster';
-import * as setupCommand   from './commands/setup';
-import * as adminCommand   from './commands/admin';
-import * as absenceCommand from './commands/absence';
+import * as cdCommand      from './commands/cd';
+import * as cdadminCommand from './commands/cdadmin';
+import { getDueTimers, deleteTimer } from './database/db';
 
 dotenv.config();
 
@@ -18,18 +16,33 @@ interface BotCommand {
 import type { ChatInputCommandInteraction, AutocompleteInteraction } from 'discord.js';
 
 const commands = new Collection<string, BotCommand>();
-commands.set('char',    charCommand);
-commands.set('roster',  rosterCommand);
-commands.set('setup',   setupCommand);
-commands.set('admin',   adminCommand);
-commands.set('absence', absenceCommand);
+commands.set('cd',      cdCommand);
+commands.set('cdadmin', cdadminCommand);
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [GatewayIntentBits.Guilds],
 });
+
+async function sendDueReminders(): Promise<void> {
+  for (const t of getDueTimers(Date.now())) {
+    try {
+      const channel = await client.channels.fetch(t.channel_id);
+      if (channel?.isSendable()) {
+        await channel.send(`<@${t.user_id}> ⏰ **${t.character}**: ${t.cooldown} ist wieder bereit!`);
+      } else {
+        console.error(`[REMINDER] Channel ${t.channel_id} nicht beschreibbar`);
+      }
+    } catch (error) {
+      console.error(`[REMINDER] Fehler bei ${t.character} / ${t.cooldown}:`, error);
+    }
+    deleteTimer(t.guild_id, t.character, t.cooldown);
+  }
+}
 
 client.once(Events.ClientReady, ready => {
   console.log(`✅ Bot eingeloggt als ${ready.user.tag}`);
+  sendDueReminders().catch(console.error);
+  setInterval(() => sendDueReminders().catch(console.error), 60_000);
 });
 
 client.on(Events.InteractionCreate, async (interaction: Interaction) => {
@@ -60,29 +73,6 @@ client.on(Events.InteractionCreate, async (interaction: Interaction) => {
       await command.autocomplete(interaction);
     } catch (error) {
       console.error(`Fehler bei Autocomplete /${interaction.commandName}:`, error);
-    }
-    return;
-  }
-
-  if (interaction.isModalSubmit()) {
-    const handler =
-      interaction.customId === 'announce_modal'     ? () => adminCommand.handleAnnounceSubmit(interaction, interaction.guildId!)  :
-      interaction.customId === 'absence_add_modal'  ? () => absenceCommand.handleAbsenceAddSubmit(interaction, interaction.guildId!) :
-      null;
-
-    if (handler && interaction.guildId) {
-      try {
-        console.log(`[MODAL] ${interaction.user.username} (${interaction.user.id}) ${interaction.customId}`);
-        await handler();
-      } catch (error) {
-        console.error(`Fehler bei Modal ${interaction.customId}:`, error);
-        const msg = { content: '❌ Es ist ein interner Fehler aufgetreten.', ephemeral: true };
-        if (interaction.replied || interaction.deferred) {
-          await interaction.followUp(msg).catch(() => null);
-        } else {
-          await interaction.reply(msg).catch(() => null);
-        }
-      }
     }
   }
 });
