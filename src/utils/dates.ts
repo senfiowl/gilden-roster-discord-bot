@@ -43,3 +43,13 @@ export function getWeekBounds(year: number, kw: number): { start: string; end: s
 
   return { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
 }
+
+/** Parst Dauern wie "18h", "1d 2h 30m", "90m" → Millisekunden. null bei ungültiger Eingabe. */
+export function parseDuration(input: string): number | null {
+  const s = input.trim().toLowerCase().replace(/\s+/g, '');
+  if (!s || !/^(\d+[dhm])+$/.test(s)) return null;
+  const factor: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000 };
+  let ms = 0;
+  for (const [, n, unit] of s.matchAll(/(\d+)([dhm])/g)) ms += parseInt(n, 10) * factor[unit];
+  return ms;
+}

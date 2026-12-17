@@ -12,6 +12,7 @@ import {
   deleteTimer,
   listTimers,
 } from '../database/db';
+import { parseDuration } from '../utils/dates';
 
 export const data = new SlashCommandBuilder()
   .setName('cd')
@@ -22,7 +23,9 @@ export const data = new SlashCommandBuilder()
     .addStringOption(opt => opt
       .setName('character').setDescription('Charakter').setRequired(true).setAutocomplete(true))
     .addStringOption(opt => opt
-      .setName('cooldown').setDescription('Cooldown').setRequired(true).setAutocomplete(true)))
+      .setName('cooldown').setDescription('Cooldown').setRequired(true).setAutocomplete(true))
+    .addStringOption(opt => opt
+      .setName('vor').setDescription('Schon früher benutzt? Wie lange her, z.B. 18h oder 1d 2h 30m')))
   .addSubcommand(sub => sub
     .setName('list')
     .setDescription('Laufende Timer anzeigen'))
@@ -57,7 +60,17 @@ export async function execute(interaction: ChatInputCommandInteraction): Promise
       await interaction.reply({ content: `❌ Unbekannter Cooldown: **${cooldown}**`, ephemeral: true });
       return;
     }
-    const endsAt = Date.now() + preset.hours * 3_600_000;
+    const vor = interaction.options.getString('vor');
+    const agoMs = vor ? parseDuration(vor) : 0;
+    if (agoMs === null) {
+      await interaction.reply({ content: `❌ Ungültige Zeitangabe: **${vor}** (Beispiele: 18h, 1d 2h 30m, 90m)`, ephemeral: true });
+      return;
+    }
+    const endsAt = Date.now() - agoMs + preset.hours * 3_600_000;
+    if (endsAt <= Date.now()) {
+      await interaction.reply({ content: `✅ **${character}** – ${cooldown} ist bereits wieder bereit (seit ${ts(endsAt, 'R')}).`, ephemeral: true });
+      return;
+    }
     upsertTimer({
       guild_id: guildId, character, cooldown,
       user_id: interaction.user.id, channel_id: interaction.channelId, ends_at: endsAt,
