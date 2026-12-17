@@ -2,6 +2,10 @@ import {
   SlashCommandBuilder,
   ChatInputCommandInteraction,
   AutocompleteInteraction,
+  ButtonInteraction,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
 } from 'discord.js';
 import {
   seedDefaults,
@@ -126,4 +130,60 @@ export async function autocomplete(interaction: AutocompleteInteraction): Promis
       .slice(0, 25)
       .map(n => ({ name: n.slice(0, 100), value: n })),
   );
+}
+
+// ── Buttons an der Erinnerung ───────────────────────────────────────────────
+
+const BTN_PREFIX = 'cdbtn';
+type ButtonAction = 'done' | 'snooze';
+
+export function buttonId(action: ButtonAction, character: string, cooldown: string): string {
+  return [BTN_PREFIX, action, character, cooldown].join('|');
+}
+
+export function parseButtonId(id: string): { action: ButtonAction; character: string; cooldown: string } | null {
+  const parts = id.split('|');
+  if (parts.length !== 4 || parts[0] !== BTN_PREFIX) return null;
+  const [, action, character, cooldown] = parts;
+  if (action !== 'done' && action !== 'snooze') return null;
+  return { action, character, cooldown };
+}
+
+/** Buttons für die Erinnerung. Leer, wenn die Namen nicht in eine custom_id (max. 100 Zeichen) passen. */
+export function reminderComponents(character: string, cooldown: string): ActionRowBuilder<ButtonBuilder>[] {
+  const doneId   = buttonId('done', character, cooldown);
+  const snoozeId = buttonId('snooze', character, cooldown);
+  if (doneId.length > 100 || snoozeId.length > 100 || character.includes('|') || cooldown.includes('|')) return [];
+  return [new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(doneId).setLabel('Gemacht – Timer neu starten').setEmoji('✅').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(snoozeId).setLabel('1h später erinnern').setEmoji('💤').setStyle(ButtonStyle.Secondary),
+  )];
+}
+
+export async function handleButton(interaction: ButtonInteraction): Promise<void> {
+  const parsed = parseButtonId(interaction.customId);
+  const guildId = interaction.guildId;
+  if (!parsed || !guildId) return;
+  const { action, character, cooldown } = parsed;
+
+  let endsAt: number;
+  if (action === 'snooze') {
+    endsAt = Date.now() + 3_600_000;
+  } else {
+    const preset = getCdPreset(guildId, cooldown);
+    if (!preset) {
+      await interaction.reply({ content: `❌ Cooldown **${cooldown}** existiert nicht mehr.`, ephemeral: true });
+      return;
+    }
+    endsAt = Date.now() + preset.hours * 3_600_000;
+  }
+
+  upsertTimer({
+    guild_id: guildId, character, cooldown,
+    user_id: interaction.user.id, channel_id: interaction.channelId, ends_at: endsAt,
+  });
+  const note = action === 'done'
+    ? `✅ Timer neu gestartet – bereit ${ts(endsAt, 'R')} (${ts(endsAt, 'f')}).`
+    : `💤 Erinnere erneut ${ts(endsAt, 'R')}.`;
+  await interaction.update({ content: `${interaction.message.content}\n${note}`, components: [] });
 }

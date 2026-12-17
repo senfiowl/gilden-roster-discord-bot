@@ -28,7 +28,10 @@ async function sendDueReminders(): Promise<void> {
     try {
       const channel = await client.channels.fetch(t.channel_id);
       if (channel?.isSendable()) {
-        await channel.send(`<@${t.user_id}> ⏰ **${t.character}**: ${t.cooldown} ist wieder bereit!`);
+        await channel.send({
+          content: `<@${t.user_id}> ⏰ **${t.character}**: ${t.cooldown} ist wieder bereit!`,
+          components: cdCommand.reminderComponents(t.character, t.cooldown),
+        });
       } else {
         console.error(`[REMINDER] Channel ${t.channel_id} nicht beschreibbar`);
       }
@@ -61,6 +64,18 @@ client.on(Events.InteractionCreate, async (interaction: Interaction) => {
         await interaction.followUp(msg).catch(() => null);
       } else {
         await interaction.reply(msg).catch(() => null);
+      }
+    }
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith('cdbtn|')) {
+    try {
+      await cdCommand.handleButton(interaction);
+    } catch (error) {
+      console.error(`Fehler bei Button ${interaction.customId}:`, error);
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({ content: '❌ Es ist ein interner Fehler aufgetreten.', ephemeral: true }).catch(() => null);
       }
     }
     return;
